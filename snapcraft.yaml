@@ -1,66 +1,138 @@
 name: colmap
-version: "3.10"
+version: "4.2.1"
 confinement: strict
-summary: Structure-from-Motion and Multi-View Stereo 
+summary: Structure-from-Motion and Multi-View Stereo
 description: COLMAP is a general-purpose Structure-from-Motion (SfM) and Multi-View Stereo (MVS) pipeline with a graphical and command-line interface. It offers a wide range of features for reconstruction of ordered and unordered image collections.
-base: core22
+base: core24
+title: COLMAP
+license: BSD-3-Clause
+issues: https://github.com/colmap/colmap/issues
+source-code: https://github.com/colmap/colmap
+website: https://colmap.github.io/
+
+plugs:
+  gpu-2404:
+    interface: content
+    target: $SNAP/gpu-2404
+    default-provider: mesa-2404
+
+layout:
+  /usr/share/libdrm:
+    bind: $SNAP/gpu-2404/libdrm
+  /usr/share/drirc.d:
+    symlink: $SNAP/gpu-2404/drirc.d
+  /usr/share/X11/XErrorDB:
+    symlink: $SNAP/gpu-2404/X11/XErrorDB
+  # Debian bakes the absolute plugin dir into Qt; make it exist in the
+  # snap namespace so the QPA plugins are found
+  /usr/lib/x86_64-linux-gnu/qt6/plugins:
+    bind: $SNAP/usr/lib/x86_64-linux-gnu/qt6/plugins
 
 apps:
-    colmap:
-        command: bin/desktop-launch colmap
-        plugs: [home, opengl, x11]
-        environment:
-            LD_LIBRARY_PATH: "$LD_LIBRARY_PATH:$SNAP/usr/lib/x86_64-linux-gnu/lapack:$SNAP/usr/lib/x86_64-linux-gnu/blas"
+  colmap:
+    command-chain: [bin/gpu-2404-wrapper]
+    # COLMAP 4.x installs via GNUInstallDirs, i.e. below usr/
+    command: usr/bin/colmap
+    desktop: gui/colmap.desktop
+    plugs: [opengl, x11, home, removable-media, network]
+    environment:
+      XDG_DATA_DIRS: $SNAP/usr/share:$XDG_DATA_DIRS
+      XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
+      # redundancy for the layout entry above, in case the arch triplet spelled
+      # by CMake differs; the layout handles the canonical case
+      QT_PLUGIN_PATH: $SNAP/usr/lib/x86_64-linux-gnu/qt6/plugins
+
 parts:
-    desktop-qt5:
-        source: https://github.com/ubuntu/snapcraft-desktop-helpers.git
-        source-subdir: qt
-        plugin: make
-        make-parameters: ["FLAVOR=qt5"]
-    colmap:
-        plugin: cmake
-        cmake-parameters:
-            - -DCMAKE_BUILD_TYPE=Release
-            - -DCMAKE_C_COMPILER=/usr/bin/gcc-10
-            - -DCMAKE_CXX_COMPILER=/usr/bin/g++-10
-            - -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-10
-            - -DCMAKE_CUDA_ARCHITECTURES=61
-            - -DCMAKE_INSTALL_PREFIX=/
-        source: https://github.com/colmap/colmap.git
-        source-tag: $SNAPCRAFT_PROJECT_VERSION
-        source-depth: 1
-        build-packages:
-            - g++-10
-            - libstdc++-10-dev
-            - libboost-program-options-dev
-            - libboost-filesystem-dev
-            - libboost-graph-dev
-            - libboost-system-dev
-            - libeigen3-dev
-            - libflann-dev
-            - libfreeimage-dev
-            - libmetis-dev
-            - libgoogle-glog-dev
-            - libsqlite3-dev
-            - libglew-dev
-            - qtbase5-dev
-            - libqt5opengl5-dev
-            - libcgal-dev
-            - libceres-dev
-            - nvidia-cuda-dev
-            - nvidia-cuda-toolkit
-        stage-packages:
-            - libboost-program-options1.74.0
-            - libboost-filesystem1.74.0
-            - libboost-graph1.74.0
-            - libboost-system1.74.0
-            - libflann1.9
-            - libfreeimage3
-            - libmetis5
-            - libgoogle-glog0v5
-            - libsqlite3-0
-            - libglew2.2
-            - libqt5opengl5
-            - libceres2
-            - libcudart11.0
-        after: [desktop-qt5]
+  colmap:
+    plugin: cmake
+    cmake-parameters:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_PREFIX=/
+      # CUDA 12 requires a GCC <= 12 host compiler, but core24 defaults to GCC 13
+      - -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-12
+      # SASS for the common desktop GPU generations and PTX as fallback.
+      # The embedded quotes keep the semicolons from being interpreted
+      # as shell command separators by the generated build script.
+      - '-DCMAKE_CUDA_ARCHITECTURES="61;75;86;86-virtual"'
+      # the prebuilt CUDA onnxruntime requires cuDNN, which is not available in
+      # the core24 archives, so the learned features cannot run here
+      - -DONNX_ENABLED=OFF
+    source: https://github.com/colmap/colmap.git
+    source-tag: $SNAPCRAFT_PROJECT_VERSION
+    source-depth: 1
+    build-packages:
+      - g++-12
+      - nvidia-cuda-dev
+      - nvidia-cuda-toolkit
+      - libboost-program-options-dev
+      - libboost-graph-dev
+      - libboost-system-dev
+      - libeigen3-dev
+      - libopenimageio-dev
+      # OIIO's cmake target advertises /usr/include/opencv4 in its
+      # INTERFACE_INCLUDE_DIRECTORIES; the headers live in this package
+      - libopencv-dev
+      # OIIO's cmake config imports tool targets (iconvert etc.) shipped in this package
+      - openimageio-tools
+      - libmetis-dev
+      - libgoogle-glog-dev
+      - libsqlite3-dev
+      - libglew-dev
+      - qt6-base-dev
+      - qt6-svg-dev
+      - libcgal-dev
+      - libceres-dev
+      - libsuitesparse-dev
+      - libgflags-dev
+      - libcurl4-openssl-dev
+    stage-packages:
+      - libboost-program-options1.83.0
+      - libboost-graph1.83.0
+      - libboost-system1.83.0
+      - libopenimageio2.4t64
+      - libmetis5
+      - libgoogle-glog0v6t64
+      - libceres4t64
+      - libcholmod5
+      - libsqlite3-0
+      - libglew2.2
+      - libcurl4t64
+      - libqt6core6t64
+      - libqt6gui6t64
+      - libqt6widgets6t64
+      - libqt6opengl6t64
+      - libqt6openglwidgets6t64
+      - libqt6svg6
+      - libopenblas0-pthread
+      - libcudart12
+      - libcurand10
+    # BLAS/LAPACK ship below update-alternatives subdirectories
+    # (openblas-pthread/, blas/, lapack/) which the dynamic loader never
+    # searches, and the alternatives symlinks are absolute and thus unusable
+    # inside a snap. Expose OpenBLAS at the plain sonames instead.
+    # NB: libopenblas.so.0 must be linked as well - libblas.so.3 has
+    # RUNPATH=$ORIGIN, which resolves to the symlink's directory, not the
+    # real file's, so the whole dependency chain must exist in the main dir.
+    override-prime: |
+      craftctl default
+      for libdir in usr/lib/*-linux-gnu; do
+        ln -sf openblas-pthread/libblas.so.3 "$libdir/libblas.so.3"
+        ln -sf openblas-pthread/liblapack.so.3 "$libdir/liblapack.so.3"
+        ln -sf openblas-pthread/libopenblas.so.0 "$libdir/libopenblas.so.0"
+      done
+    prime:
+      - -lib/*.a
+      - -include
+      # superseded by the OpenBLAS symlinks above
+      - -usr/lib/*/blas/**
+      - -usr/lib/*/lapack/**
+  gpu-2404:
+    after: [colmap]
+    source: https://github.com/canonical/gpu-snap.git
+    source-commit: 84e56217ec137c3f8d7a0e773bb7c39c8fc40f28
+    plugin: dump
+    override-prime: |
+      craftctl default
+      ${CRAFT_PART_SRC}/bin/gpu-2404-cleanup mesa-2404
+    prime:
+      - bin/gpu-2404-wrapper
